@@ -484,7 +484,9 @@ func TestReconcile(t *testing.T) {
 			},
 		},
 		{
-			name: "reconcile_job_not_found_user_secret_missing_no_requeue",
+			// Regression test: when caseManagementAccountSecretRef names a missing Secret,
+			// the reconciler must surface an error in the CR conditions (not return nil).
+			name: "reconcile_job_not_found_user_secret_missing_returns_error",
 			setupEnv: func(t *testing.T) {
 				t.Setenv("OPERATOR_IMAGE", "img")
 			},
@@ -510,10 +512,18 @@ func TestReconcile(t *testing.T) {
 				}
 				return []client.Object{mg, cv}
 			},
-			interceptors:   func() interceptClient { return interceptClient{} },
-			expectError:    false,
-			expectResult:   reconcile.Result{},
-			postTestChecks: func(t *testing.T, cl client.Client) {},
+			interceptors: func() interceptClient { return interceptClient{} },
+			expectError:  true,
+			expectResult: reconcile.Result{},
+			postTestChecks: func(t *testing.T, cl client.Client) {
+				out := &mustgatherv1alpha1.MustGather{}
+				if err := cl.Get(context.TODO(), types.NamespacedName{Name: "example-mustgather", Namespace: "ns"}, out); err != nil {
+					t.Fatalf("failed to get mustgather: %v", err)
+				}
+				if len(out.Status.Conditions) == 0 {
+					t.Fatal("expected CR conditions to be set when referenced secret is missing")
+				}
+			},
 		},
 		{
 			name: "reconcile_job_active_updates_status_running",
